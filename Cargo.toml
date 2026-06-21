@@ -1,0 +1,30 @@
+[package]
+name = "catscope-query"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+catscope-zerohop = "0.4.2"
+tonic = "0.12"
+prost = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+borsh = "1"
+log = "0.4.33"
+flume = "*"
+twox-hash = "*"
+solana-sdk = "4.0.0"
+tower = "0.5"
+hyper-util = { version = "0.1", features = ["tokio"] }
+http = "1"
+
+[dev-dependencies]
+env_logger = "0.11"
+
+[build-dependencies]
+tonic-build = "0.12"
+
+
+[patch.crates-io]
+catscope-zerohop = { git = "https://git.noncepad.com/catscope-zerohop.git", tag = "v0.4.2-catscope" }
+solana-message = { path = "vendor/solana-message" }
