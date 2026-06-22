@@ -1,22 +1,37 @@
 [package]
 name = "catscope-query"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2021"
 
+[features]
+async = [
+  "dep:catscope-zerohop",
+  "dep:flume",
+  "dep:http",
+  "dep:hyper-util",
+  "dep:prost",
+  "dep:tokio",
+  "dep:tokio-stream",
+  "dep:tonic",
+  "dep:tower",
+  "dep:twox-hash",
+]
+
 [dependencies]
-catscope-zerohop = "0.4.2"
-tonic = "0.12"
-prost = "0.13"
-tokio = { version = "1", features = ["rt-multi-thread"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
 borsh = "1"
 log = "0.4.33"
-flume = "*"
-twox-hash = "*"
 solana-sdk = "4.0.0"
-tower = "0.5"
-hyper-util = { version = "0.1", features = ["tokio"] }
-http = "1"
+
+catscope-zerohop = { version = "0.4.2", optional = true }
+flume = { version = "*", optional = true }
+http = { version = "1", optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+prost = { version = "0.13", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+tokio-stream = { version = "0.1", features = ["sync"], optional = true }
+tonic = { version = "0.12", optional = true }
+tower = { version = "0.5", optional = true }
+twox-hash = { version = "*", optional = true }
 
 [dev-dependencies]
 env_logger = "0.11"
@@ -24,6 +39,9 @@ env_logger = "0.11"
 [build-dependencies]
 tonic-build = "0.12"
 
+[[test]]
+name = "safejar"
+required-features = ["async"]
 
 [patch.crates-io]
 catscope-zerohop = { git = "https://git.noncepad.com/catscope-zerohop.git", tag = "v0.4.2-catscope" }

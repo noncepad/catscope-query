@@ -14,18 +14,18 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
-enum Update {
-    Solpipe(SolpipeUpdate),
-    Safejar(SafejarUpdate),
+enum Update<'a> {
+    Solpipe(SolpipeUpdate<'a>),
+    Safejar(SafejarUpdate<'a>),
 }
 
-fn merged_translate(
-    account: &SolanaAccount,
-) -> Result<Option<Update>, Box<dyn std::error::Error + Send + Sync>> {
+fn merged_translate<'a>(
+    account: &'a SolanaAccount,
+) -> Result<Option<Update<'a>>, Box<dyn std::error::Error + Send + Sync>> {
     let header = account.header();
     match header.owner {
-        PROGRAM_SAFEJAR => Ok(translate_safejar(account)?.map(|a| Update::Safejar(a))),
-        PROGRAM_SOLPIPE => Ok(translate_solpipe(account)?.map(|a| Update::Solpipe(a))),
+        PROGRAM_SAFEJAR => Ok(translate_safejar(account)?.map(Update::Safejar)),
+        PROGRAM_SOLPIPE => Ok(translate_solpipe(account)?.map(Update::Solpipe)),
         _ => Ok(None),
     }
 }
@@ -84,13 +84,13 @@ impl Hook for MyHook {
                             }
                             Update::Safejar(safejar_update) => match safejar_update {
                                 SafejarUpdate::Jar(controller) => {
-                                    info!("jar {slot} {:?}", controller);
+                                    info!("jar {slot} owner={} count={}", controller.owner(), controller.delegation_count());
                                 }
                                 SafejarUpdate::Delegation(delegation) => {
-                                    info!("delegation {slot} {:?}", delegation);
+                                    info!("delegation {slot} controller={}", delegation.controller());
                                 }
                                 SafejarUpdate::SpendRequest(spend_request) => {
-                                    info!("spend_request {slot}  {:?}", spend_request);
+                                    info!("spend_request {slot} delegation={}", spend_request.delegation());
                                 }
                             },
                         }

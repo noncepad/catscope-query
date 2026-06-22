@@ -1,5 +1,8 @@
+#[cfg(feature = "async")]
 use catscope_zerohop::store::SolanaAccount;
 use solana_sdk::pubkey::Pubkey;
+
+use crate::common::read_pk;
 
 pub const RAYDIUM_AMM_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8");
@@ -17,59 +20,88 @@ const OFF_MARKET_PROGRAM: usize = 560;
 const OFF_TARGET_ORDERS: usize = 592;
 const MIN_POOL_STATE_LEN: usize = OFF_TARGET_ORDERS + 32;
 
-#[derive(Debug, Clone)]
-pub struct RaydiumAmmPool {
-    pub coin_mint: Pubkey,
-    pub pc_mint: Pubkey,
-    pub coin_vault: Pubkey,
-    pub pc_vault: Pubkey,
-    pub open_orders: Pubkey,
-    pub target_orders: Pubkey,
-    pub market_id: Pubkey,
-    pub market_program: Pubkey,
-    pub swap_fee_numerator: u64,
-    pub swap_fee_denominator: u64,
+#[derive(Copy, Clone)]
+pub struct RaydiumAmmPool<'a> {
+    data: &'a [u8],
 }
 
-impl RaydiumAmmPool {
+impl<'a> RaydiumAmmPool<'a> {
+    #[inline]
+    pub fn coin_mint(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_COIN_MINT)
+    }
+    #[inline]
+    pub fn pc_mint(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_PC_MINT)
+    }
+    #[inline]
+    pub fn coin_vault(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_COIN_VAULT)
+    }
+    #[inline]
+    pub fn pc_vault(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_PC_VAULT)
+    }
+    #[inline]
+    pub fn open_orders(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_OPEN_ORDERS)
+    }
+    #[inline]
+    pub fn target_orders(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_TARGET_ORDERS)
+    }
+    #[inline]
+    pub fn market_id(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_MARKET_ID)
+    }
+    #[inline]
+    pub fn market_program(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_MARKET_PROGRAM)
+    }
+
+    #[inline]
+    pub fn swap_fee_numerator(&self) -> u64 {
+        u64::from_le_bytes(
+            self.data[OFF_SWAP_FEE_NUM..OFF_SWAP_FEE_NUM + 8]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
+    pub fn swap_fee_denominator(&self) -> u64 {
+        u64::from_le_bytes(
+            self.data[OFF_SWAP_FEE_DEN..OFF_SWAP_FEE_DEN + 8]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
     pub fn fee_bps(&self) -> u16 {
-        if self.swap_fee_denominator == 0 {
+        let den = self.swap_fee_denominator();
+        if den == 0 {
             return 0;
         }
-        ((self.swap_fee_numerator * 10_000 / self.swap_fee_denominator) as u16).min(10_000)
+        ((self.swap_fee_numerator() * 10_000 / den) as u16).min(10_000)
     }
 }
 
-pub enum RaydiumAmmUpdate {
-    Pool(RaydiumAmmPool),
+pub enum RaydiumAmmUpdate<'a> {
+    Pool(RaydiumAmmPool<'a>),
 }
 
-pub fn parse_pool(data: &[u8]) -> Option<RaydiumAmmPool> {
+pub fn parse_pool(data: &[u8]) -> Option<RaydiumAmmPool<'_>> {
     if data.len() < MIN_POOL_STATE_LEN {
         return None;
     }
-    let read_u64 = |off: usize| u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
-    let read_pk = |off: usize| Pubkey::new_from_array(data[off..off + 32].try_into().unwrap());
-
-    Some(RaydiumAmmPool {
-        coin_mint: read_pk(OFF_COIN_MINT),
-        pc_mint: read_pk(OFF_PC_MINT),
-        coin_vault: read_pk(OFF_COIN_VAULT),
-        pc_vault: read_pk(OFF_PC_VAULT),
-        open_orders: read_pk(OFF_OPEN_ORDERS),
-        target_orders: read_pk(OFF_TARGET_ORDERS),
-        market_id: read_pk(OFF_MARKET_ID),
-        market_program: read_pk(OFF_MARKET_PROGRAM),
-        swap_fee_numerator: read_u64(OFF_SWAP_FEE_NUM),
-        swap_fee_denominator: read_u64(OFF_SWAP_FEE_DEN),
-    })
+    Some(RaydiumAmmPool { data })
 }
 
 // Raydium AMM v4 has no Anchor discriminator; caller should dispatch by
 // owner == RAYDIUM_AMM_PROGRAM_ID and known pool pubkeys.
+#[cfg(feature = "async")]
 pub fn translate_raydium_amm(
     account: &SolanaAccount,
-) -> Result<Option<RaydiumAmmUpdate>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<RaydiumAmmUpdate<'_>>, Box<dyn std::error::Error + Send + Sync>> {
     let data = match account.data() {
         Some(d) => d,
         None => return Ok(None),

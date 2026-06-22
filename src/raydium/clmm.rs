@@ -1,5 +1,8 @@
+#[cfg(feature = "async")]
 use catscope_zerohop::store::SolanaAccount;
 use solana_sdk::pubkey::Pubkey;
+
+use crate::common::read_pk;
 
 pub const RAYDIUM_CLMM_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK");
@@ -21,65 +24,99 @@ const OFF_SQRT_PRICE: usize = 253;
 const OFF_TICK_CURRENT: usize = 269;
 const MIN_POOL_LEN: usize = OFF_TICK_CURRENT + 4;
 
-#[derive(Debug, Clone)]
-pub struct RaydiumClmmPool {
-    pub token_mint_0: Pubkey,
-    pub token_mint_1: Pubkey,
-    pub token_vault_0: Pubkey,
-    pub token_vault_1: Pubkey,
-    pub amm_config: Pubkey,
-    pub observation_key: Pubkey,
-    pub mint_decimals_0: u8,
-    pub mint_decimals_1: u8,
-    pub tick_spacing: u16,
-    pub liquidity: u128,
-    pub sqrt_price_x64: u128,
-    pub tick_current: i32,
+#[derive(Copy, Clone)]
+pub struct RaydiumClmmPool<'a> {
+    data: &'a [u8],
 }
 
-impl RaydiumClmmPool {
+impl<'a> RaydiumClmmPool<'a> {
+    #[inline]
+    pub fn amm_config(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_AMM_CONFIG)
+    }
+    #[inline]
+    pub fn token_mint_0(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_MINT_0)
+    }
+    #[inline]
+    pub fn token_mint_1(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_MINT_1)
+    }
+    #[inline]
+    pub fn token_vault_0(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_VAULT_0)
+    }
+    #[inline]
+    pub fn token_vault_1(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_VAULT_1)
+    }
+    #[inline]
+    pub fn observation_key(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_OBSERVATION_KEY)
+    }
+
+    #[inline]
+    pub fn mint_decimals_0(&self) -> u8 {
+        self.data[OFF_DECIMALS_0]
+    }
+    #[inline]
+    pub fn mint_decimals_1(&self) -> u8 {
+        self.data[OFF_DECIMALS_1]
+    }
+    #[inline]
+    pub fn tick_spacing(&self) -> u16 {
+        u16::from_le_bytes(
+            self.data[OFF_TICK_SPACING..OFF_TICK_SPACING + 2]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
+    pub fn liquidity(&self) -> u128 {
+        u128::from_le_bytes(
+            self.data[OFF_LIQUIDITY..OFF_LIQUIDITY + 16]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
+    pub fn sqrt_price_x64(&self) -> u128 {
+        u128::from_le_bytes(
+            self.data[OFF_SQRT_PRICE..OFF_SQRT_PRICE + 16]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
+    pub fn tick_current(&self) -> i32 {
+        i32::from_le_bytes(
+            self.data[OFF_TICK_CURRENT..OFF_TICK_CURRENT + 4]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
     pub fn spot_price(&self) -> f64 {
-        let sqrt = self.sqrt_price_x64 as f64 / (1u128 << 64) as f64;
+        let sqrt = self.sqrt_price_x64() as f64 / (1u128 << 64) as f64;
         sqrt * sqrt
     }
 }
 
-pub enum RaydiumClmmUpdate {
-    Pool(RaydiumClmmPool),
+pub enum RaydiumClmmUpdate<'a> {
+    Pool(RaydiumClmmPool<'a>),
 }
 
-pub fn parse_pool(data: &[u8]) -> Option<RaydiumClmmPool> {
-    if data.len() < MIN_POOL_LEN {
+pub fn parse_pool(data: &[u8]) -> Option<RaydiumClmmPool<'_>> {
+    if data.len() < MIN_POOL_LEN || data[..8] != DISC_POOL_STATE {
         return None;
     }
-    if data[..8] != DISC_POOL_STATE {
-        return None;
-    }
-    let read_u8 = |off: usize| data[off];
-    let read_u16 = |off: usize| u16::from_le_bytes(data[off..off + 2].try_into().unwrap());
-    let read_i32 = |off: usize| i32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-    let read_u128 = |off: usize| u128::from_le_bytes(data[off..off + 16].try_into().unwrap());
-    let read_pk = |off: usize| Pubkey::new_from_array(data[off..off + 32].try_into().unwrap());
-
-    Some(RaydiumClmmPool {
-        amm_config: read_pk(OFF_AMM_CONFIG),
-        token_mint_0: read_pk(OFF_MINT_0),
-        token_mint_1: read_pk(OFF_MINT_1),
-        token_vault_0: read_pk(OFF_VAULT_0),
-        token_vault_1: read_pk(OFF_VAULT_1),
-        observation_key: read_pk(OFF_OBSERVATION_KEY),
-        mint_decimals_0: read_u8(OFF_DECIMALS_0),
-        mint_decimals_1: read_u8(OFF_DECIMALS_1),
-        tick_spacing: read_u16(OFF_TICK_SPACING),
-        liquidity: read_u128(OFF_LIQUIDITY),
-        sqrt_price_x64: read_u128(OFF_SQRT_PRICE),
-        tick_current: read_i32(OFF_TICK_CURRENT),
-    })
+    Some(RaydiumClmmPool { data })
 }
 
+#[cfg(feature = "async")]
 pub fn translate_raydium_clmm(
     account: &SolanaAccount,
-) -> Result<Option<RaydiumClmmUpdate>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<RaydiumClmmUpdate<'_>>, Box<dyn std::error::Error + Send + Sync>> {
     let data = match account.data() {
         Some(d) => d,
         None => return Ok(None),

@@ -1,5 +1,8 @@
+#[cfg(feature = "async")]
 use catscope_zerohop::store::SolanaAccount;
 use solana_sdk::pubkey::Pubkey;
+
+use crate::common::read_pk;
 
 pub const RAYDIUM_CPMM_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C");
@@ -19,51 +22,70 @@ const OFF_DECIMALS_0: usize = 331;
 const OFF_DECIMALS_1: usize = 332;
 const MIN_POOL_LEN: usize = OFF_DECIMALS_1 + 1;
 
-#[derive(Debug, Clone)]
-pub struct RaydiumCpmmPool {
-    pub token_mint_0: Pubkey,
-    pub token_mint_1: Pubkey,
-    pub token_vault_0: Pubkey,
-    pub token_vault_1: Pubkey,
-    pub amm_config: Pubkey,
-    pub observation_key: Pubkey,
-    pub token_0_program: Pubkey,
-    pub token_1_program: Pubkey,
-    pub mint_0_decimals: u8,
-    pub mint_1_decimals: u8,
+#[derive(Copy, Clone)]
+pub struct RaydiumCpmmPool<'a> {
+    data: &'a [u8],
 }
 
-pub enum RaydiumCpmmUpdate {
-    Pool(RaydiumCpmmPool),
+impl<'a> RaydiumCpmmPool<'a> {
+    #[inline]
+    pub fn amm_config(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_AMM_CONFIG)
+    }
+    #[inline]
+    pub fn token_vault_0(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_VAULT_0)
+    }
+    #[inline]
+    pub fn token_vault_1(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_VAULT_1)
+    }
+    #[inline]
+    pub fn token_mint_0(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_MINT_0)
+    }
+    #[inline]
+    pub fn token_mint_1(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_MINT_1)
+    }
+    #[inline]
+    pub fn token_0_program(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_TOKEN_0_PROGRAM)
+    }
+    #[inline]
+    pub fn token_1_program(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_TOKEN_1_PROGRAM)
+    }
+    #[inline]
+    pub fn observation_key(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_OBSERVATION_KEY)
+    }
+
+    #[inline]
+    pub fn mint_0_decimals(&self) -> u8 {
+        self.data[OFF_DECIMALS_0]
+    }
+    #[inline]
+    pub fn mint_1_decimals(&self) -> u8 {
+        self.data[OFF_DECIMALS_1]
+    }
 }
 
-pub fn parse_pool(data: &[u8]) -> Option<RaydiumCpmmPool> {
-    if data.len() < MIN_POOL_LEN {
+pub enum RaydiumCpmmUpdate<'a> {
+    Pool(RaydiumCpmmPool<'a>),
+}
+
+pub fn parse_pool(data: &[u8]) -> Option<RaydiumCpmmPool<'_>> {
+    if data.len() < MIN_POOL_LEN || data[..8] != DISC_POOL_STATE {
         return None;
     }
-    if data[..8] != DISC_POOL_STATE {
-        return None;
-    }
-    let read_u8 = |off: usize| data[off];
-    let read_pk = |off: usize| Pubkey::new_from_array(data[off..off + 32].try_into().unwrap());
-
-    Some(RaydiumCpmmPool {
-        amm_config: read_pk(OFF_AMM_CONFIG),
-        token_vault_0: read_pk(OFF_VAULT_0),
-        token_vault_1: read_pk(OFF_VAULT_1),
-        token_mint_0: read_pk(OFF_MINT_0),
-        token_mint_1: read_pk(OFF_MINT_1),
-        token_0_program: read_pk(OFF_TOKEN_0_PROGRAM),
-        token_1_program: read_pk(OFF_TOKEN_1_PROGRAM),
-        observation_key: read_pk(OFF_OBSERVATION_KEY),
-        mint_0_decimals: read_u8(OFF_DECIMALS_0),
-        mint_1_decimals: read_u8(OFF_DECIMALS_1),
-    })
+    Some(RaydiumCpmmPool { data })
 }
 
+#[cfg(feature = "async")]
 pub fn translate_raydium_cpmm(
     account: &SolanaAccount,
-) -> Result<Option<RaydiumCpmmUpdate>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<RaydiumCpmmUpdate<'_>>, Box<dyn std::error::Error + Send + Sync>> {
     let data = match account.data() {
         Some(d) => d,
         None => return Ok(None),

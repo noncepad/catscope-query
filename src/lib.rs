@@ -1,8 +1,11 @@
 use solana_sdk::pubkey::Pubkey;
 
-//pub mod client;
+#[cfg(feature = "async")]
 pub mod addr;
+pub mod common;
+#[cfg(feature = "async")]
 pub mod edge;
+#[cfg(feature = "async")]
 pub mod hook;
 pub mod kamino;
 pub mod orca;
@@ -10,14 +13,13 @@ pub mod raydium;
 pub mod safejar;
 pub mod sanctum;
 pub mod solpipe;
+#[cfg(feature = "async")]
 pub mod zerohop;
-/// Generated protobuf types, re-exported for callers.
+#[cfg(feature = "async")]
 pub mod proto {
-    /// Types for the `Graph` service defined in `catscope.proto`.
     pub mod catscope {
         tonic::include_proto!("catscopestate");
     }
-    /// Types for the `TestEcho` service defined in `echo.proto`.
     pub mod echo {
         tonic::include_proto!("testecho");
     }

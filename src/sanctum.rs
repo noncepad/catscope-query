@@ -1,77 +1,132 @@
+#[cfg(feature = "async")]
 use catscope_zerohop::store::SolanaAccount;
 use solana_sdk::pubkey::Pubkey;
+
+use crate::common::read_pk;
 
 pub const S_CONTROLLER_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("5ocnV1qiCgaQR8Jb8xWnVbApfaygJ8tNoZfgPwsgx9kx");
 
-// Pool state account (discriminator-less; identified by PDA)
 const POOL_STATE_SIZE: usize = 176;
 const OFF_PS_TRADING_FEE_BPS: usize = 8;
 const OFF_PS_LP_FEE_BPS: usize = 10;
 
-// LST state list (discriminator-less; each entry is 80 bytes)
 const LST_STATE_SIZE: usize = 80;
 const OFF_LS_SOL_VALUE: usize = 8;
 const OFF_LS_MINT: usize = 16;
 
-#[derive(Debug, Clone)]
-pub struct SanctumPoolState {
-    pub trading_fee_bps: u16,
-    pub lp_fee_bps: u16,
+#[derive(Copy, Clone)]
+pub struct SanctumPoolState<'a> {
+    data: &'a [u8],
 }
 
-#[derive(Debug, Clone)]
-pub struct SanctumLstEntry {
-    pub mint: Pubkey,
-    pub sol_value: u64,
+impl<'a> SanctumPoolState<'a> {
+    #[inline]
+    pub fn trading_fee_bps(&self) -> u16 {
+        u16::from_le_bytes(
+            self.data[OFF_PS_TRADING_FEE_BPS..OFF_PS_TRADING_FEE_BPS + 2]
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[inline]
+    pub fn lp_fee_bps(&self) -> u16 {
+        u16::from_le_bytes(
+            self.data[OFF_PS_LP_FEE_BPS..OFF_PS_LP_FEE_BPS + 2]
+                .try_into()
+                .unwrap(),
+        )
+    }
 }
 
-pub enum SanctumUpdate {
-    PoolState(SanctumPoolState),
-    LstStateList(Vec<SanctumLstEntry>),
+#[derive(Copy, Clone)]
+pub struct SanctumLstEntry<'a> {
+    data: &'a [u8],
 }
 
-pub fn parse_pool_state(data: &[u8]) -> Option<SanctumPoolState> {
+impl<'a> SanctumLstEntry<'a> {
+    #[inline]
+    pub fn mint(&self) -> &'a Pubkey {
+        read_pk(self.data, OFF_LS_MINT)
+    }
+    #[inline]
+    pub fn sol_value(&self) -> u64 {
+        u64::from_le_bytes(
+            self.data[OFF_LS_SOL_VALUE..OFF_LS_SOL_VALUE + 8]
+                .try_into()
+                .unwrap(),
+        )
+    }
+}
+
+#[derive(Copy, Clone)]
+pub struct SanctumLstStateList<'a> {
+    data: &'a [u8],
+}
+
+impl<'a> SanctumLstStateList<'a> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.data.len() / LST_STATE_SIZE
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    #[inline]
+    pub fn get(&self, i: usize) -> Option<SanctumLstEntry<'a>> {
+        if i >= self.len() {
+            return None;
+        }
+        let base = i * LST_STATE_SIZE;
+        Some(SanctumLstEntry {
+            data: &self.data[base..base + LST_STATE_SIZE],
+        })
+    }
+
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = SanctumLstEntry<'a>> + 'a {
+        let data = self.data;
+        let n = data.len() / LST_STATE_SIZE;
+        (0..n).map(move |i| {
+            let base = i * LST_STATE_SIZE;
+            SanctumLstEntry {
+                data: &data[base..base + LST_STATE_SIZE],
+            }
+        })
+    }
+}
+
+pub enum SanctumUpdate<'a> {
+    PoolState(SanctumPoolState<'a>),
+    LstStateList(SanctumLstStateList<'a>),
+}
+
+pub fn parse_pool_state(data: &[u8]) -> Option<SanctumPoolState<'_>> {
     if data.len() < POOL_STATE_SIZE {
         return None;
     }
-    let read_u16 = |off: usize| u16::from_le_bytes(data[off..off + 2].try_into().unwrap());
-    Some(SanctumPoolState {
-        trading_fee_bps: read_u16(OFF_PS_TRADING_FEE_BPS),
-        lp_fee_bps: read_u16(OFF_PS_LP_FEE_BPS),
-    })
+    Some(SanctumPoolState { data })
 }
 
-pub fn parse_lst_state_list(data: &[u8]) -> Option<Vec<SanctumLstEntry>> {
+pub fn parse_lst_state_list(data: &[u8]) -> Option<SanctumLstStateList<'_>> {
     if data.is_empty() || data.len() % LST_STATE_SIZE != 0 {
         return None;
     }
-    let n = data.len() / LST_STATE_SIZE;
-    let mut entries = Vec::with_capacity(n);
-    for i in 0..n {
-        let base = i * LST_STATE_SIZE;
-        let sol_value =
-            u64::from_le_bytes(data[base + OFF_LS_SOL_VALUE..base + OFF_LS_SOL_VALUE + 8]
-                .try_into()
-                .unwrap());
-        let mint = Pubkey::new_from_array(
-            data[base + OFF_LS_MINT..base + OFF_LS_MINT + 32]
-                .try_into()
-                .unwrap(),
-        );
-        entries.push(SanctumLstEntry { mint, sol_value });
-    }
-    Some(entries)
+    Some(SanctumLstStateList { data })
 }
 
 // Sanctum accounts have no Anchor discriminator; they are identified by PDA.
-// This heuristic dispatches by data length: pool state is exactly POOL_STATE_SIZE
-// bytes; lst_state_list is a non-zero multiple of LST_STATE_SIZE bytes.
+// Dispatches by data length: pool state is exactly POOL_STATE_SIZE (176) bytes;
+// lst_state_list is a non-zero multiple of LST_STATE_SIZE (80) bytes.
 // 176 is not a multiple of 80, so the two cases are disjoint.
-// Caller should still dispatch by owner == S_CONTROLLER_PROGRAM_ID first.
+// Caller should dispatch by owner == S_CONTROLLER_PROGRAM_ID first.
+#[cfg(feature = "async")]
 pub fn translate_sanctum(
     account: &SolanaAccount,
-) -> Result<Option<SanctumUpdate>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<SanctumUpdate<'_>>, Box<dyn std::error::Error + Send + Sync>> {
     let data = match account.data() {
         Some(d) => d,
         None => return Ok(None),
